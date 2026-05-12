@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <meta name="theme-color" content="#060c18">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>FinTrack</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.12.7/Recharts.js"></script>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    html,body,#root{height:100%;background:#060c18}
+    select option{background:#0f1828}
+    ::-webkit-scrollbar{width:4px;height:4px}
+    ::-webkit-scrollbar-thumb{background:#1e2d40;border-radius:99px}
+    input[type=date],input[type=month]{color-scheme:dark}
+    button{font-family:inherit}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+
+    // ── localStorage adapter (substitui window.storage do Claude) ─────────
+    window.storage = {
+      get:  async k => { try{const v=localStorage.getItem(k);return v?{value:v}:null}catch{return null} },
+      set:  async (k,v) => { try{localStorage.setItem(k,v);return{key:k,value:v}}catch{return null} },
+    };
+
+    const {useState,useEffect,useRef} = React;
+    const {PieChart,Pie,Cell,BarChart,Bar,XAxis,YAxis,Tooltip,
+           ResponsiveContainer,AreaChart,Area,ReferenceLine} = Recharts;
+
+    // ── Ícones inline (lucide) ────────────────────────────────────────────
+    const Ic=({size=24,sw=2,children})=><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={sw} strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
+    const LayoutDashboard=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></Ic>;
+    const ArrowDownUp=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/></Ic>;
+    const Wallet=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></Ic>;
+    const Target=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></Ic>;
+    const CreditCard=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></Ic>;
+    const TrendingUp=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></Ic>;
+    const Plus=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="M5 12h14"/><path d="M12 5v14"/></Ic>;
+    const ChevronLeft=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="m15 18-6-6 6-6"/></Ic>;
+    const ChevronRight=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="m9 18 6-6-6-6"/></Ic>;
+    const X=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="M18 6 6 18"/><path d="m6 6 12 12"/></Ic>;
+    const Check=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="M20 6 9 17l-5-5"/></Ic>;
+    const Pencil=({size=24,strokeWidth=2})=><Ic size={size} sw={strokeWidth}><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></Ic>;
+
+    // ── Constantes ────────────────────────────────────────────────────────
+    const CATS=[{name:"Mercado",color:"#fbbf24"},{name:"Refeição fora",color:"#f97316"},{name:"Delivery",color:"#fb923c"},{name:"Combustível",color:"#ef4444"},{name:"Transporte (app)",color:"#60a5fa"},{name:"Moradia",color:"#a78bfa"},{name:"Internet/Telefone",color:"#38bdf8"},{name:"Beleza & Cuidados",color:"#f9a8d4"},{name:"Saúde",color:"#34d399"},{name:"Farmácia",color:"#6ee7b7"},{name:"Assinatura",color:"#c084fc"},{name:"Parcela",color:"#f472b6"},{name:"Educação",color:"#4ade80"},{name:"Lazer",color:"#a3e635"},{name:"Vestuário",color:"#e879f9"},{name:"Imprevistos",color:"#facc15"},{name:"Transferência",color:"#94a3b8"},{name:"IOF/Taxa",color:"#cbd5e1"},{name:"Outro",color:"#64748b"}];
+    const RTYPES=[{id:"salario",label:"Salário",color:"#4ade80",emoji:"💼"},{id:"repasse",label:"Repasse",color:"#34d399",emoji:"🔄"},{id:"extra",label:"Extra",color:"#fbbf24",emoji:"⭐"},{id:"vr",label:"Vale Refeição",color:"#f97316",emoji:"🍽️"},{id:"vt",label:"Vale Transporte",color:"#60a5fa",emoji:"🚌"}];
+    const MO=["Jan","Fev","Mar","Abr","Mai","Jun","Jul","Ago","Set","Out","Nov","Dez"];
+    const catMap=Object.fromEntries(CATS.map(c=>[c.name,c]));
+    const getC=n=>catMap[n]||{name:n,color:"#64748b"};
+    const fmt=v=>v.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+    const fmtN=v=>v.toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2});
+    const mkOf=d=>{const x=new Date(d);return`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}`;};
+    const mkNow=()=>mkOf(new Date());
+    const mkLabel=mk=>{const[y,m]=mk.split("-").map(Number);return`${MO[m-1]} ${y}`;};
+    const mkAdd=(mk,n)=>{const[y,m]=mk.split("-").map(Number);const d=new Date(y,m-1+n);return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;};
+    const mkDiff=(a,b)=>{const[y1,m1]=a.split("-").map(Number),[y2,m2]=b.split("-").map(Number);return(y2-y1)*12+(m2-m1);};
+    const todayISO=()=>new Date().toISOString().split("T")[0];
+    const dayFmt=iso=>iso?iso.split("-").slice(1).reverse().join("/"):"";
+
+    // ── Dados iniciais ────────────────────────────────────────────────────
+    const INIT={
+      txs:[
+        {id:1, fonte:"cartão",data:"2026-05-12",desc:"Dl *Uberrides",             nota:"",valor:28.95, cat:"Transporte (app)"},
+        {id:2, fonte:"cartão",data:"2026-05-12",desc:"Farmacias Unipreco",        nota:"",valor:7.88,  cat:"Farmácia"},
+        {id:3, fonte:"cartão",data:"2026-05-11",desc:"Herys Burger",              nota:"",valor:97.54, cat:"Refeição fora"},
+        {id:4, fonte:"cartão",data:"2026-05-11",desc:"JF Supermercados",          nota:"",valor:11.91, cat:"Mercado"},
+        {id:5, fonte:"cartão",data:"2026-05-10",desc:"Rotterdan Transportad (1/2)",nota:"",valor:118.25,cat:"Parcela"},
+        {id:6, fonte:"cartão",data:"2026-05-07",desc:"Dl *Uberrides",             nota:"",valor:27.97, cat:"Transporte (app)"},
+        {id:7, fonte:"cartão",data:"2026-05-07",desc:"Dl *Uberrides",             nota:"",valor:31.99, cat:"Transporte (app)"},
+        {id:8, fonte:"cartão",data:"2026-05-05",desc:"Dl *Uberrides",             nota:"",valor:61.97, cat:"Transporte (app)"},
+        {id:9, fonte:"cartão",data:"2026-05-03",desc:"IOF compra internacional",  nota:"",valor:4.02,  cat:"IOF/Taxa"},
+        {id:10,fonte:"cartão",data:"2026-05-03",desc:"Claude.ai Subscription",    nota:"",valor:114.87,cat:"Assinatura"},
+        {id:11,fonte:"cartão",data:"2026-05-03",desc:"JF Supermercados",          nota:"",valor:16.69, cat:"Mercado"},
+        {id:12,fonte:"cartão",data:"2026-05-03",desc:"Verde Mares Comercial (4/5)",nota:"",valor:488.00,cat:"Parcela"},
+        {id:13,fonte:"conta", data:"2026-05-01",desc:"Pix — João Vitor Nepomuceno",nota:"",valor:39.00, cat:"Transferência"},
+        {id:14,fonte:"conta", data:"2026-05-02",desc:"M4 Produtos e Serviços",    nota:"",valor:30.00, cat:"Assinatura"},
+        {id:15,fonte:"conta", data:"2026-05-05",desc:"Pix — João Lucas Mariano",  nota:"",valor:9.00,  cat:"Transferência"},
+        {id:16,fonte:"conta", data:"2026-05-05",desc:"Pix — João Lucas Mariano",  nota:"",valor:9.00,  cat:"Transferência"},
+        {id:17,fonte:"conta", data:"2026-05-06",desc:"Centro de Medicina do Trabalho",nota:"",valor:120.00,cat:"Saúde"},
+        {id:18,fonte:"conta", data:"2026-05-06",desc:"Pix — Marina Ramalho Duarte",nota:"",valor:18.09, cat:"Transferência"},
+        {id:19,fonte:"conta", data:"2026-05-08",desc:"Pix — Taylane Saldan",      nota:"",valor:8.25,  cat:"Transferência"},
+        {id:20,fonte:"conta", data:"2026-05-09",desc:"Pix — João Vitor Nepomuceno",nota:"",valor:25.00, cat:"Transferência"},
+        {id:21,fonte:"conta", data:"2026-05-11",desc:"Pix — Taylane Saldan",      nota:"",valor:8.29,  cat:"Transferência"},
+        {id:22,fonte:"conta", data:"2026-05-11",desc:"Pix — Invicta Auto Peças",  nota:"",valor:38.00, cat:"Imprevistos"},
+      ],
+      receitas:[
+        {id:1,tipo:"salario",data:"2026-05-07",mes:"2026-05",desc:"WXP Full Commerce — Salário",valor:2200.00,recorrente:true},
+        {id:2,tipo:"vr",     data:"2026-05-07",mes:"2026-05",desc:"WXP Full Commerce — VR/VT",  valor:120.00, recorrente:false},
+        {id:3,tipo:"repasse",data:"2026-05-09",mes:"2026-05",desc:"WXP Full Commerce",           valor:780.00, recorrente:false},
+        {id:4,tipo:"repasse",data:"2026-05-06",mes:"2026-05",desc:"Eduardo da Silva Lima",       valor:16.00,  recorrente:false},
+        {id:5,tipo:"repasse",data:"2026-05-07",mes:"2026-05",desc:"Eduardo da Silva Lima",       valor:70.00,  recorrente:false},
+        {id:6,tipo:"repasse",data:"2026-05-06",mes:"2026-05",desc:"João Vitor Nepomuceno",       valor:16.00,  recorrente:false},
+        {id:7,tipo:"repasse",data:"2026-05-07",mes:"2026-05",desc:"João Vitor Nepomuceno",       valor:70.00,  recorrente:false},
+        {id:8,tipo:"repasse",data:"2026-05-11",mes:"2026-05",desc:"Taylane Saldan",              valor:5.29,   recorrente:false},
+        {id:9,tipo:"extra",  data:"2026-05-11",mes:"2026-05",desc:"Crédito em conta (rendimento)",valor:1.90,  recorrente:false},
+      ],
+      parcelas:[
+        {id:1,desc:"Rotterdan Transportad",cat:"Parcela",fonte:"cartão",valor:118.25,total:2,mesInicio:"2026-04"},
+        {id:2,desc:"Verde Mares Comercial", cat:"Parcela",fonte:"cartão",valor:488.00,total:5,mesInicio:"2026-02"},
+      ],
+      budgets:[
+        {id:1,cat:"Combustível",      previsto:400},
+        {id:2,cat:"Mercado",          previsto:250},
+        {id:3,cat:"Refeição fora",    previsto:300},
+        {id:4,cat:"Transporte (app)", previsto:150},
+      ],
+      reserva:{meta:null},
+      aportes:[],
+    };
+
+    // ── Hooks ─────────────────────────────────────────────────────────────
+    function useData(){
+      const[data,setData]=useState(null);const[loading,setLoading]=useState(true);
+      useEffect(()=>{(async()=>{try{const r=await window.storage.get("ft:v3");const parsed=r?.value?JSON.parse(r.value):INIT;if(!parsed.reserva)parsed.reserva={meta:null};if(!parsed.aportes)parsed.aportes=[];setData(parsed);if(!r?.value)await window.storage.set("ft:v3",JSON.stringify(INIT));}catch{setData(INIT);}setLoading(false);})();},[]);
+      const save=async next=>{setData(next);try{await window.storage.set("ft:v3",JSON.stringify(next));}catch{}};
+      return[data,save,loading];
+    }
+    function useMobile(){
+      const[m,setM]=useState(window.innerWidth<640);
+      useEffect(()=>{const h=()=>setM(window.innerWidth<640);window.addEventListener("resize",h);return()=>window.removeEventListener("resize",h);},[]);
+      return m;
+    }
+
+    // ── Componentes compartilhados ────────────────────────────────────────
+    function CatPill({cat,onChange}){
+      const[open,setOpen]=useState(false);const ref=useRef(null);const c=getC(cat);
+      useEffect(()=>{const h=e=>{if(ref.current&&!ref.current.contains(e.target))setOpen(false);};document.addEventListener("mousedown",h);return()=>document.removeEventListener("mousedown",h);},[]);
+      return(
+        <div ref={ref} style={{position:"relative",display:"inline-block"}}>
+          <button onClick={()=>setOpen(p=>!p)} style={{background:`${c.color}18`,color:c.color,border:`1px solid ${c.color}33`,borderRadius:99,padding:"3px 10px",fontSize:11,fontWeight:600,cursor:"pointer",fontFamily:"inherit",display:"flex",alignItems:"center",gap:3,whiteSpace:"nowrap",minHeight:26}}>
+            {cat}<span style={{fontSize:8,opacity:.6}}>▾</span>
+          </button>
+          {open&&<div style={{position:"absolute",top:"calc(100% + 4px)",left:0,zIndex:999,background:"#131929",border:"1px solid #1e2d40",borderRadius:12,padding:6,minWidth:176,boxShadow:"0 12px 40px #00000099",maxHeight:256,overflowY:"auto"}}>
+            {CATS.map(c2=><button key={c2.name} onClick={()=>{onChange(c2.name);setOpen(false);}} style={{display:"block",width:"100%",textAlign:"left",background:c2.name===cat?`${c2.color}18`:"transparent",color:c2.name===cat?c2.color:"#4a5568",border:"none",borderRadius:7,padding:"6px 10px",fontSize:12,cursor:"pointer",fontFamily:"inherit",minHeight:32}}>{c2.name}</button>)}
+          </div>}
+        </div>
+      );
+    }
+
+    function TxRow({tx,onUpdate,onDelete}){
+      const[editNota,setEditNota]=useState(false);const[draft,setDraft]=useState(tx.nota);const ref=useRef(null);
+      useEffect(()=>{if(editNota&&ref.current)ref.current.focus();},[editNota]);
+      const save=()=>{onUpdate(tx.id,{nota:draft});setEditNota(false);};
+      const c=getC(tx.cat);
+      return(
+        <div style={{display:"flex",gap:10,padding:"12px 0",borderBottom:"1px solid #0f1828"}}>
+          <div style={{width:3,borderRadius:99,background:c.color,flexShrink:0,alignSelf:"stretch",minHeight:36}}/>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",gap:8}}>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:13,fontWeight:500,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{tx.desc}</div>
+                <div style={{display:"flex",gap:6,marginTop:4,alignItems:"center",flexWrap:"wrap"}}>
+                  <span style={{fontSize:10,color:"#2a3a5a"}}>{dayFmt(tx.data)}</span>
+                  <span style={{fontSize:9,padding:"1px 6px",borderRadius:4,fontWeight:700,textTransform:"uppercase",background:tx.fonte==="cartão"?"#2a1535":"#0c1f30",color:tx.fonte==="cartão"?"#c084fc":"#38bdf8"}}>{tx.fonte==="cartão"?"crédito":"pix/déb"}</span>
+                  <CatPill cat={tx.cat} onChange={c=>onUpdate(tx.id,{cat:c})}/>
+                </div>
+                {editNota?<input ref={ref} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={save} onKeyDown={e=>{if(e.key==="Enter")save();if(e.key==="Escape"){setDraft(tx.nota);setEditNota(false);}}} placeholder="Adicionar nota..." style={{background:"#080e1a",border:"1px solid #1e2d40",color:"#94a3b8",borderRadius:6,padding:"3px 8px",fontSize:11,fontFamily:"inherit",marginTop:5,width:"100%",outline:"none"}}/>
+                :<div onClick={()=>{setDraft(tx.nota);setEditNota(true);}} style={{fontSize:11,marginTop:3,cursor:"text",color:tx.nota?"#4a5568":"#1e2d40",fontStyle:"italic"}}>{tx.nota||(tx.cat==="Parcela"?"✎ identificar parcela":"✎ nota")}</div>}
+              </div>
+              <div style={{display:"flex",flexDirection:"column",alignItems:"flex-end",gap:4,flexShrink:0}}>
+                <span style={{fontFamily:"'DM Mono',monospace",fontSize:14,fontWeight:600,color:"#f87171"}}>−{fmtN(tx.valor)}</span>
+                <button onClick={()=>onDelete(tx.id)} style={{background:"transparent",border:"none",color:"#1e2d40",cursor:"pointer",padding:2,display:"flex"}} onMouseEnter={e=>e.currentTarget.style.color="#ef4444"} onMouseLeave={e=>e.currentTarget.style.color="#1e2d40"}><X size={14}/></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function BudgetRow({budget,gasto,onEdit,onDelete}){
+      const[editing,setEditing]=useState(false);const[draft,setDraft]=useState(String(budget.previsto));const ref=useRef(null);
+      useEffect(()=>{if(editing&&ref.current)ref.current.focus();},[editing]);
+      const save=()=>{const v=parseFloat(draft.replace(",","."));if(!isNaN(v)&&v>0)onEdit(budget.id,v);setEditing(false);};
+      const c=getC(budget.cat);const over=gasto>budget.previsto;const pct=budget.previsto>0?Math.min((gasto/budget.previsto)*100,100):0;
+      const statusColor=over?"#ef4444":pct>80?"#f59e0b":c.color;
+      return(
+        <div style={{background:"#080e1a",borderRadius:12,padding:"14px 16px",marginBottom:8}}>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:10}}>
+            <div style={{width:10,height:10,borderRadius:3,background:c.color,flexShrink:0}}/>
+            <div style={{flex:1,fontSize:13,fontWeight:500}}>{budget.cat}</div>
+            <div style={{display:"flex",alignItems:"center",gap:6}}>
+              {editing?<input ref={ref} value={draft} onChange={e=>setDraft(e.target.value)} onBlur={save} onKeyDown={e=>{if(e.key==="Enter")save();if(e.key==="Escape")setEditing(false);}} style={{background:"#0f1828",border:"1px solid #1e2d40",color:"#dde4f0",borderRadius:6,padding:"3px 8px",fontSize:12,width:88,fontFamily:"'DM Mono',monospace",textAlign:"right",outline:"none"}}/>
+              :<button onClick={()=>{setDraft(String(budget.previsto));setEditing(true);}} style={{background:"transparent",border:"none",color:"#334155",fontSize:12,fontFamily:"'DM Mono',monospace",cursor:"pointer",padding:0,display:"flex",alignItems:"center",gap:4}}>{fmt(budget.previsto)}<span style={{fontSize:10,opacity:.5}}>✎</span></button>}
+              <button onClick={()=>onDelete(budget.id)} style={{background:"transparent",border:"none",color:"#1e2d40",cursor:"pointer",display:"flex",padding:2}} onMouseEnter={e=>e.currentTarget.style.color="#ef4444"} onMouseLeave={e=>e.currentTarget.style.color="#1e2d40"}><X size={13}/></button>
+            </div>
+          </div>
+          <div style={{height:7,background:"#0f1828",borderRadius:99,overflow:"hidden",marginBottom:8}}>
+            <div style={{height:"100%",borderRadius:99,background:`linear-gradient(90deg,${statusColor}99,${statusColor})`,width:`${pct}%`,transition:"width .6s ease"}}/>
+          </div>
+          <div style={{display:"flex",justifyContent:"space-between",fontSize:11}}>
+            <span style={{color:"#334155"}}>gasto <span style={{color:"#64748b",fontFamily:"'DM Mono',monospace"}}>{fmt(gasto)}</span></span>
+            <span style={{color:statusColor,fontFamily:"'DM Mono',monospace",fontWeight:600}}>{over?`⚠ +${fmt(gasto-budget.previsto)}`:`${fmt(budget.previsto-gasto)} livre`}</span>
+          </div>
+        </div>
+      );
+    }
+
+    const ChartTip=({active,payload,label})=>{
+      if(!active||!payload?.length)return null;
+      return(
+        <div style={{background:"#131929",border:"1px solid #1e2d40",borderRadius:10,padding:"8px 12px",boxShadow:"0 8px 24px #00000066"}}>
+          {label&&<div style={{fontSize:11,color:"#4a5568",marginBottom:4}}>{label}</div>}
+          {payload.map((p,i)=>(
+            <div key={i} style={{display:"flex",alignItems:"center",gap:6,fontSize:12}}>
+              <div style={{width:8,height:8,borderRadius:2,background:p.color||p.fill}}/>
+              <span style={{color:"#f1f5f9",fontFamily:"'DM Mono',monospace",fontWeight:600}}>{fmt(p.value)}</span>
+            </div>
+          ))}
+        </div>
+      );
+    };
+
+    function Sheet({open,onClose,title,children}){
+      if(!open)return null;
+      return(
+        <div style={{position:"fixed",inset:0,zIndex:200,display:"flex",flexDirection:"column",justifyContent:"flex-end"}}>
+          <div onClick={onClose} style={{position:"absolute",inset:0,background:"#00000088",backdropFilter:"blur(2px)"}}/>
+          <div style={{position:"relative",background:"#0f1828",borderRadius:"20px 20px 0 0",padding:"8px 0 0",maxHeight:"88vh",display:"flex",flexDirection:"column",boxShadow:"0 -20px 60px #00000099"}}>
+            <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"16px 20px 12px"}}>
+              <span style={{fontSize:16,fontWeight:600}}>{title}</span>
+              <button onClick={onClose} style={{background:"#1e2d40",border:"none",borderRadius:8,color:"#64748b",cursor:"pointer",padding:6,display:"flex"}}><X size={16}/></button>
+            </div>
+            <div style={{overflowY:"auto",padding:"0 20px 40px",flex:1}}>{children}</div>
+          </div>
+        </div>
+      );
+    }
+
+    const Inp=({label,...props})=>(
+      <div style={{marginBottom:12}}>
+        {label&&<div style={{fontSize:11,color:"#4a5568",marginBottom:4,textTransform:"uppercase",letterSpacing:.8}}>{label}</div>}
+        <input {...props} style={{background:"#080e1a",border:"1px solid #1e2d40",color:"#dde4f0",borderRadius:10,padding:"12px 14px",fontSize:14,fontFamily:"inherit",outline:"none",width:"100%",boxSizing:"border-box",minHeight:44,...(props.style||{})}}/>
+      </div>
+    );
+    const Sel=({label,children,...props})=>(
+      <div style={{marginBottom:12}}>
+        {label&&<div style={{fontSize:11,color:"#4a5568",marginBottom:4,textTransform:"uppercase",letterSpacing:.8}}>{label}</div>}
+        <select {...props} style={{background:"#080e1a",border:"1px solid #1e2d40",color:"#dde4f0",borderRadius:10,padding:"12px 14px",fontSize:14,fontFamily:"inherit",outline:"none",width:"100%",minHeight:44,...(props.style||{})}}>{children}</select>
+      </div>
+    );
+    const SaveBtn=({onClick,children})=>(
+      <button onClick={onClick} style={{width:"100%",background:"linear-gradient(135deg,#6d28d9,#7c3aed)",color:"#fff",border:"none",borderRadius:12,padding:"14px",fontSize:15,fontWeight:600,fontFamily:"inherit",cursor:"pointer",minHeight:50,marginTop:4,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
+        <Check size={16}/>{children}
+      </button>
+    );
+
+    // ── App principal ─────────────────────────────────────────────────────
+    function App(){
+      const[data,save,loading]=useData();
+      const mobile=useMobile();
+      const[curMes,setCurMes]=useState(mkNow());
+      const[tab,setTab]=useState("resumo");
+      const[filtro,setFiltro]=useState("tudo");
+      const[groupBy,setGroupBy]=useState(false);
+      const[sheet,setSheet]=useState(null);
+      const[newTx,setNewTx]=useState({fonte:"conta",data:todayISO(),desc:"",nota:"",valor:"",cat:"Mercado"});
+      const[newR,setNewR]=useState({tipo:"salario",desc:"",valor:"",data:todayISO(),recorrente:false});
+      const[newP,setNewP]=useState({desc:"",cat:"Parcela",fonte:"cartão",valor:"",total:"",mesInicio:mkNow()});
+      const[newBCat,setNewBCat]=useState(CATS[0].name);
+      const[newBVal,setNewBVal]=useState("");
+      const[newAporte,setNewAporte]=useState({valor:"",data:todayISO(),desc:""});
+      const[metaDraft,setMetaDraft]=useState("");
+
+      if(loading||!data)return <div style={{background:"#060c18",height:"100vh",display:"flex",alignItems:"center",justifyContent:"center",color:"#1e2d40",fontFamily:"system-ui",fontSize:14}}>carregando...</div>;
+
+      const{txs,receitas,parcelas,budgets,reserva,aportes}=data;
+      const nowMk=mkNow();const isFuture=curMes>nowMk;
+
+      const updateTx=(id,ch)=>save({...data,txs:txs.map(t=>t.id===id?{...t,...ch}:t)});
+      const deleteTx=id=>save({...data,txs:txs.filter(t=>t.id!==id)});
+      const addTx=()=>{const v=parseFloat(newTx.valor.replace(",","."));if(!newTx.desc||isNaN(v))return;save({...data,txs:[{...newTx,id:Date.now(),valor:v},...txs]});setNewTx({fonte:"conta",data:todayISO(),desc:"",nota:"",valor:"",cat:"Mercado"});setSheet(null);};
+      const addReceita=()=>{const v=parseFloat(newR.valor.replace(",","."));if(!newR.desc||isNaN(v))return;save({...data,receitas:[{...newR,id:Date.now(),valor:v,mes:newR.data.substring(0,7)},...receitas]});setNewR({tipo:"salario",desc:"",valor:"",data:todayISO(),recorrente:false});setSheet(null);};
+      const deleteReceita=id=>save({...data,receitas:receitas.filter(r=>r.id!==id)});
+      const addParcela=()=>{const v=parseFloat(newP.valor.replace(",","."));const t=parseInt(newP.total);if(!newP.desc||isNaN(v)||isNaN(t)||t<1)return;save({...data,parcelas:[{...newP,id:Date.now(),valor:v,total:t},...parcelas]});setNewP({desc:"",cat:"Parcela",fonte:"cartão",valor:"",total:"",mesInicio:mkNow()});setSheet(null);};
+      const deleteParcela=id=>save({...data,parcelas:parcelas.filter(p=>p.id!==id)});
+      const editBudget=(id,v)=>save({...data,budgets:budgets.map(b=>b.id===id?{...b,previsto:v}:b)});
+      const deleteBudget=id=>save({...data,budgets:budgets.filter(b=>b.id!==id)});
+      const addBudget=()=>{const v=parseFloat(newBVal.replace(",","."));if(isNaN(v)||v<=0)return;save({...data,budgets:[...budgets,{id:Date.now(),cat:newBCat,previsto:v}]});setNewBVal("");setSheet(null);};
+      const addAporte=()=>{const v=parseFloat(newAporte.valor.replace(",","."));if(isNaN(v)||v<=0)return;save({...data,aportes:[{...newAporte,id:Date.now(),valor:v},...aportes]});setNewAporte({valor:"",data:todayISO(),desc:""});setSheet(null);};
+      const deleteAporte=id=>save({...data,aportes:aportes.filter(a=>a.id!==id)});
+      const saveMeta=()=>{const v=parseFloat(metaDraft.replace(",","."));save({...data,reserva:{...reserva,meta:isNaN(v)||v<=0?null:v}});setSheet(null);};
+
+      const parcelasForMk=mk=>parcelas.filter(p=>{const d=mkDiff(p.mesInicio,mk);return d>=0&&d<p.total;}).map(p=>({...p,num:mkDiff(p.mesInicio,mk)+1}));
+      const monthTxs=txs.filter(t=>t.data?.startsWith(curMes));
+      const monthReceitas=receitas.filter(r=>r.mes===curMes);
+      const totalDesp=monthTxs.reduce((a,t)=>a+t.valor,0);
+      const totalRec=monthReceitas.reduce((a,r)=>a+r.valor,0);
+      const saldo=totalRec-totalDesp;
+      const projParcelas=parcelasForMk(curMes);
+      const projRecorrentes=receitas.filter(r=>r.recorrente);
+      const projParcelasTotal=projParcelas.reduce((a,p)=>a+p.valor,0);
+      const projRecorrentesTotal=projRecorrentes.reduce((a,r)=>a+r.valor,0);
+      const projBudgetTotal=budgets.reduce((a,b)=>a+b.previsto,0);
+      const displayRec=isFuture?projRecorrentesTotal:totalRec;
+      const displayDesp=isFuture?projParcelasTotal:totalDesp;
+      const displaySaldo=isFuture?(projRecorrentesTotal-projParcelasTotal-projBudgetTotal):saldo;
+      const catGastos={};monthTxs.forEach(t=>{catGastos[t.cat]=(catGastos[t.cat]||0)+t.valor;});
+      const catSorted=Object.entries(catGastos).sort((a,b)=>b[1]-a[1]);
+      const visible=monthTxs.filter(t=>filtro==="tudo"||t.fonte===filtro);
+      const sortedTxs=[...visible].sort((a,b)=>b.data.localeCompare(a.data));
+      const availBudgetCats=CATS.filter(c=>!budgets.find(b=>b.cat===c.name));
+      const totalReserva=aportes.reduce((a,x)=>a+x.valor,0);
+      const mesAtualAportes=aportes.filter(a=>a.data?.startsWith(nowMk)).reduce((a,x)=>a+x.valor,0);
+      const mesesComAporte=new Set(aportes.map(a=>a.data?.substring(0,7))).size||1;
+      const avgMensal=aportes.length>0?totalReserva/mesesComAporte:0;
+      const metaAtingida=reserva.meta&&totalReserva>=reserva.meta;
+      const mesesParaMeta=reserva.meta&&!metaAtingida&&avgMensal>0?Math.ceil((reserva.meta-totalReserva)/avgMensal):null;
+      const metaDate=mesesParaMeta?mkLabel(mkAdd(nowMk,mesesParaMeta)):null;
+      const pctMeta=reserva.meta?Math.min((totalReserva/reserva.meta)*100,100):0;
+      const projReservaData=Array.from({length:13},(_,i)=>{const mk=mkAdd(nowMk,i);return{label:i===0?"Hoje":MO[parseInt(mk.split("-")[1])-1],saldo:Math.round((totalReserva+avgMensal*i)*100)/100};});
+      const aporteMensalData=Array.from({length:6},(_,i)=>{const mk=mkAdd(nowMk,i-5);const v=aportes.filter(a=>a.data?.startsWith(mk)).reduce((s,a)=>s+a.valor,0);return{mes:MO[parseInt(mk.split("-")[1])-1],valor:v,isCur:mk===nowMk};});
+      const pieData=catSorted.map(([name,value])=>({name,value,color:getC(name).color}));
+      const barData=Array.from({length:6},(_,i)=>{const mk=mkAdd(nowMk,i-5);const d=txs.filter(t=>t.data?.startsWith(mk)).reduce((a,t)=>a+t.valor,0);const r=receitas.filter(x=>x.mes===mk).reduce((a,x)=>a+x.valor,0);return{mes:MO[parseInt(mk.split("-")[1])-1],despesas:d,receitas:r,isCur:mk===nowMk};});
+      const hasReceitas=barData.some(d=>d.receitas>0);
+      const projection=Array.from({length:4},(_,i)=>{const mk=mkAdd(curMes,i);const ps=parcelasForMk(mk);return{mk,label:mkLabel(mk),ps,totalParcelas:ps.reduce((a,p)=>a+p.valor,0),recorrentes:projRecorrentesTotal,budgetTotal:projBudgetTotal,isCur:mk===nowMk};});
+
+      const NAV=[{id:"resumo",label:"Resumo",Icon:LayoutDashboard},{id:"lançamentos",label:"Gastos",Icon:ArrowDownUp},{id:"receitas",label:"Receitas",Icon:Wallet},{id:"orçamento",label:"Metas",Icon:Target},{id:"parcelas",label:"Parcelas",Icon:CreditCard},{id:"reservas",label:"Reserva",Icon:TrendingUp}];
+      const FAB_TABS={"lançamentos":"tx","receitas":"receita","parcelas":"parcela","orçamento":"budget","reservas":"aporte"};
+      const S={page:{minHeight:"100vh",background:"#060c18",color:"#dde4f0",fontFamily:"'DM Sans','Segoe UI',sans-serif",paddingBottom:84},card:{background:"#0f1828",border:"1px solid #0f1e30",borderRadius:16,padding:"18px 16px"},inner:{background:"#080e1a",borderRadius:12,padding:"14px"},lbl:{fontSize:10,color:"#2a3a5a",textTransform:"uppercase",letterSpacing:1.5},sec:{fontSize:15,fontWeight:600,marginBottom:14},gap:{display:"flex",flexDirection:"column",gap:10}};
+
+      return(
+        <div style={S.page}>
+          {/* Header */}
+          <div style={{background:"#060c18",borderBottom:"1px solid #0a1224",padding:"16px 16px 12px",position:"sticky",top:0,zIndex:50}}>
+            <div style={{maxWidth:640,margin:"0 auto",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <div>
+                <div style={{fontSize:10,color:"#2a3a5a",letterSpacing:2,textTransform:"uppercase"}}>Finanças</div>
+                <div style={{fontSize:20,fontWeight:700,letterSpacing:-.5,background:"linear-gradient(90deg,#7c3aed,#38bdf8)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent"}}>FinTrack</div>
+              </div>
+              <div style={{display:"flex",alignItems:"center",gap:6,background:"#0f1828",borderRadius:12,padding:"6px 10px",border:"1px solid #0f1e30"}}>
+                <button onClick={()=>setCurMes(m=>mkAdd(m,-1))} style={{background:"transparent",border:"none",color:"#334155",cursor:"pointer",display:"flex",padding:2}}><ChevronLeft size={16}/></button>
+                <span style={{fontSize:13,fontWeight:600,minWidth:76,textAlign:"center",color:isFuture?"#a78bfa":"#dde4f0"}}>{mkLabel(curMes)}</span>
+                <button onClick={()=>setCurMes(m=>mkAdd(m,1))} style={{background:"transparent",border:"none",color:"#334155",cursor:"pointer",display:"flex",padding:2}}><ChevronRight size={16}/></button>
+              </div>
+            </div>
+          </div>
+
+          <div style={{maxWidth:640,margin:"0 auto",padding:"14px 12px 0"}}>
+            {/* Summary strip */}
+            <div style={{...S.card,background:"linear-gradient(135deg,#0d1b33 0%,#130d2a 100%)",border:"1px solid #1a2040",marginBottom:10}}>
+              {isFuture&&<div style={{fontSize:10,background:"#a78bfa22",color:"#a78bfa",borderRadius:99,padding:"2px 10px",fontWeight:700,letterSpacing:1,textTransform:"uppercase",display:"inline-block",marginBottom:10}}>Projetado</div>}
+              <div style={{display:"grid",gridTemplateColumns:"1fr 1px 1fr 1px 1fr",gap:0,alignItems:"center"}}>
+                <div style={{textAlign:"center",padding:"0 8px"}}><div style={{fontSize:10,color:"#4ade8088",textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>Receitas</div><div style={{fontSize:mobile?15:17,fontWeight:700,color:"#4ade80",fontFamily:"'DM Mono',monospace"}}>{fmt(displayRec)}</div></div>
+                <div style={{background:"#1e2d40",height:40}}/>
+                <div style={{textAlign:"center",padding:"0 8px"}}><div style={{fontSize:10,color:"#f47286aa",textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>Despesas</div><div style={{fontSize:mobile?15:17,fontWeight:700,color:"#f87171",fontFamily:"'DM Mono',monospace"}}>{fmt(displayDesp)}</div></div>
+                <div style={{background:"#1e2d40",height:40}}/>
+                <div style={{textAlign:"center",padding:"0 8px"}}><div style={{fontSize:10,color:displaySaldo>=0?"#38bdf888":"#ef444488",textTransform:"uppercase",letterSpacing:1,marginBottom:4}}>{isFuture?"Margem":"Saldo"}</div><div style={{fontSize:mobile?15:17,fontWeight:700,color:displaySaldo>=0?"#38bdf8":"#ef4444",fontFamily:"'DM Mono',monospace"}}>{fmt(displaySaldo)}</div></div>
+              </div>
+            </div>
+
+            {/* RESUMO */}
+            {tab==="resumo"&&(
+              <div style={S.gap}>
+                {(isFuture?projParcelas.length>0:pieData.length>0)&&(
+                  <div style={S.card}>
+                    <div style={S.sec}>{isFuture?"Parcelas previstas":"Para onde foi"}</div>
+                    <div style={{display:"flex",gap:16,alignItems:"center"}}>
+                      <div style={{position:"relative",flexShrink:0,width:140,height:140}}>
+                        <ResponsiveContainer width={140} height={140}>
+                          <PieChart>
+                            <Pie data={isFuture?projParcelas.map(p=>({name:p.desc,value:p.valor,color:getC(p.cat).color})):pieData} cx="50%" cy="50%" innerRadius={44} outerRadius={66} paddingAngle={2} dataKey="value" strokeWidth={0}>
+                              {(isFuture?projParcelas.map(p=>({color:getC(p.cat).color})):pieData).map((e,i)=><Cell key={i} fill={e.color}/>)}
+                            </Pie>
+                            <Tooltip content={<ChartTip/>}/>
+                          </PieChart>
+                        </ResponsiveContainer>
+                        <div style={{position:"absolute",top:"50%",left:"50%",transform:"translate(-50%,-50%)",textAlign:"center",pointerEvents:"none"}}>
+                          <div style={{fontSize:13,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"#dde4f0"}}>{fmt(isFuture?projParcelasTotal:totalDesp).replace("R$","")}</div>
+                          <div style={{fontSize:9,color:"#2a3a5a",textTransform:"uppercase",letterSpacing:.5}}>total</div>
+                        </div>
+                      </div>
+                      <div style={{flex:1,minWidth:0}}>
+                        {(isFuture?projParcelas.map(p=>([p.desc,p.valor,getC(p.cat).color])):catSorted.slice(0,6).map(([n,v])=>([n,v,getC(n).color]))).map(([name,val,color],i)=>(
+                          <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}>
+                            <div style={{display:"flex",alignItems:"center",gap:6,minWidth:0}}><div style={{width:8,height:8,borderRadius:2,background:color,flexShrink:0}}/><span style={{fontSize:12,color:"#64748b",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{name}</span></div>
+                            <span style={{fontSize:11,fontFamily:"'DM Mono',monospace",color:"#94a3b8",flexShrink:0,marginLeft:8}}>{fmt(val)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+                <div style={S.card}>
+                  <div style={S.sec}>Histórico 6 meses</div>
+                  <ResponsiveContainer width="100%" height={160}>
+                    <BarChart data={barData} margin={{top:4,right:4,left:-20,bottom:0}} barGap={2}>
+                      <XAxis dataKey="mes" tick={{fill:"#2a3a5a",fontSize:11}} axisLine={false} tickLine={false}/>
+                      <YAxis tick={{fill:"#2a3a5a",fontSize:10}} axisLine={false} tickLine={false}/>
+                      <Tooltip content={<ChartTip/>} cursor={{fill:"#0f1e3022"}}/>
+                      <Bar dataKey="despesas" name="Despesas" radius={[4,4,0,0]}>{barData.map((e,i)=><Cell key={i} fill={e.isCur?"#7c3aed":"#1e2d40"}/>)}</Bar>
+                      {hasReceitas&&<Bar dataKey="receitas" name="Receitas" fill="#4ade8044" radius={[4,4,0,0]}/>}
+                    </BarChart>
+                  </ResponsiveContainer>
+                  <div style={{display:"flex",gap:14,marginTop:10,justifyContent:"center"}}>
+                    <div style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:"#334155"}}><div style={{width:10,height:10,borderRadius:2,background:"#7c3aed"}}/> Despesas</div>
+                    {hasReceitas&&<div style={{display:"flex",alignItems:"center",gap:5,fontSize:11,color:"#334155"}}><div style={{width:10,height:10,borderRadius:2,background:"#4ade80"}}/> Receitas</div>}
+                  </div>
+                </div>
+                {!isFuture&&(projParcelas.length>0||projRecorrentes.length>0)&&(
+                  <div style={{...S.card,border:"1px solid #1e2040"}}>
+                    <div style={{...S.lbl,color:"#a78bfa",marginBottom:12}}>Previsto neste mês</div>
+                    {projRecorrentes.map(r=>{const rt=RTYPES.find(t=>t.id===r.tipo)||RTYPES[0];return(<div key={r.id} style={{display:"flex",justifyContent:"space-between",padding:"6px 0 6px 10px",borderLeft:"2px solid #4ade8033",marginBottom:3}}><span style={{fontSize:13,color:"#4a5568"}}>{rt.emoji} {r.desc}</span><span style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:"#4ade80"}}>+{fmtN(r.valor)}</span></div>);})}
+                    {projParcelas.map(p=>{const c=getC(p.cat);return(<div key={p.id} style={{display:"flex",justifyContent:"space-between",padding:"6px 0 6px 10px",borderLeft:`2px solid ${c.color}33`,marginBottom:3}}><span style={{fontSize:13,color:"#4a5568"}}>{p.desc} <span style={{fontSize:11,color:"#2a3a5a"}}>{p.num}/{p.total}</span></span><span style={{fontSize:13,fontFamily:"'DM Mono',monospace",color:"#f87171"}}>−{fmtN(p.valor)}</span></div>);})}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* GASTOS */}
+            {tab==="lançamentos"&&(
+              <div style={S.gap}>
+                <div style={S.card}>
+                  <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap",alignItems:"center"}}>
+                    <span style={{flex:1,...S.lbl}}>{sortedTxs.length} lançamento{sortedTxs.length!==1?"s":""}</span>
+                    {["tudo","cartão","conta"].map(f=>(<button key={f} onClick={()=>setFiltro(f)} style={{background:filtro===f?"#1e2d40":"transparent",color:filtro===f?"#dde4f0":"#2a3a5a",border:`1px solid ${filtro===f?"#2a3a5a":"#0f1e30"}`,borderRadius:99,padding:"5px 14px",fontSize:12,cursor:"pointer",fontWeight:500,minHeight:32}}>{f.charAt(0).toUpperCase()+f.slice(1)}</button>))}
+                    <button onClick={()=>setGroupBy(p=>!p)} style={{background:groupBy?"#1a1040":"transparent",color:groupBy?"#a78bfa":"#2a3a5a",border:`1px solid ${groupBy?"#2a1555":"#0f1e30"}`,borderRadius:99,padding:"5px 14px",fontSize:12,cursor:"pointer",fontWeight:500,minHeight:32}}>Agrupar</button>
+                  </div>
+                  {sortedTxs.length===0&&<div style={{color:"#1e2d40",fontSize:13,textAlign:"center",padding:24}}>Sem lançamentos neste mês.</div>}
+                  {groupBy?Object.entries(sortedTxs.reduce((acc,t)=>{(acc[t.cat]=acc[t.cat]||[]).push(t);return acc;},{})).sort((a,b)=>b[1].reduce((s,t)=>s+t.valor,0)-a[1].reduce((s,t)=>s+t.valor,0)).map(([cat,items])=>{const total=items.reduce((s,t)=>s+t.valor,0);const c=getC(cat);return(<div key={cat}><div style={{display:"flex",justifyContent:"space-between",padding:"10px 0 6px",borderBottom:"1px solid #0a1224",marginBottom:2}}><span style={{fontSize:11,color:c.color,fontWeight:700,textTransform:"uppercase",letterSpacing:1}}>{cat}</span><span style={{fontSize:12,fontFamily:"'DM Mono',monospace",color:c.color}}>{fmt(total)}</span></div>{items.map(t=><TxRow key={t.id} tx={t} onUpdate={updateTx} onDelete={deleteTx}/>)}</div>);}):sortedTxs.map(t=><TxRow key={t.id} tx={t} onUpdate={updateTx} onDelete={deleteTx}/>)}
+                  {sortedTxs.length>0&&<div style={{marginTop:12,paddingTop:12,borderTop:"1px solid #0a1224",display:"flex",justifyContent:"space-between"}}><span style={{fontSize:12,color:"#2a3a5a"}}>Total</span><span style={{fontSize:14,fontFamily:"'DM Mono',monospace",fontWeight:700,color:"#f87171"}}>−{fmtN(sortedTxs.reduce((a,t)=>a+t.valor,0))}</span></div>}
+                </div>
+              </div>
+            )}
+
+            {/* RECEITAS */}
+            {tab==="receitas"&&(
+              <div style={S.gap}>
+                <div style={S.card}>
+                  <div style={S.sec}>Receitas · {mkLabel(curMes)}</div>
+                  {monthReceitas.length===0&&<div style={{color:"#1e2d40",fontSize:13,textAlign:"center",padding:24}}>Sem receitas registradas.</div>}
+                  {monthReceitas.map(r=>{const rt=RTYPES.find(t=>t.id===r.tipo)||RTYPES[0];return(<div key={r.id} style={{...S.inner,marginBottom:8,display:"flex",alignItems:"center",gap:12}}><div style={{width:40,height:40,borderRadius:12,background:`${rt.color}18`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,flexShrink:0}}>{rt.emoji}</div><div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:500}}>{r.desc}</div><div style={{display:"flex",gap:6,marginTop:3,alignItems:"center"}}><span style={{fontSize:11,background:`${rt.color}18`,color:rt.color,borderRadius:99,padding:"1px 8px",fontWeight:600}}>{rt.label}</span>{r.recorrente&&<span style={{fontSize:10,color:"#4ade8055"}}>↻</span>}</div></div><div style={{textAlign:"right",flexShrink:0}}><div style={{fontSize:14,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"#4ade80"}}>+{fmtN(r.valor)}</div><button onClick={()=>deleteReceita(r.id)} style={{background:"transparent",border:"none",color:"#1e2d40",cursor:"pointer",display:"flex",marginLeft:"auto",padding:2}} onMouseEnter={e=>e.currentTarget.style.color="#ef4444"} onMouseLeave={e=>e.currentTarget.style.color="#1e2d40"}><X size={13}/></button></div></div>);})}
+                  {monthReceitas.length>0&&<div style={{marginTop:8,paddingTop:12,borderTop:"1px solid #0a1224",display:"flex",justifyContent:"space-between"}}><span style={{fontSize:12,color:"#2a3a5a"}}>Total</span><span style={{fontSize:14,fontFamily:"'DM Mono',monospace",fontWeight:700,color:"#4ade80"}}>+{fmtN(totalRec)}</span></div>}
+                </div>
+              </div>
+            )}
+
+            {/* ORÇAMENTO */}
+            {tab==="orçamento"&&(
+              <div style={S.gap}>
+                {budgets.length>0&&(()=>{const tp=budgets.reduce((a,b)=>a+b.previsto,0);const tg=budgets.reduce((a,b)=>a+(catGastos[b.cat]||0),0);const pct=tp>0?Math.min((tg/tp)*100,100):0;return(<div style={S.card}><div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}><div><div style={{...S.lbl,marginBottom:2}}>Uso total</div><div style={{fontSize:22,fontWeight:700,fontFamily:"'DM Mono',monospace"}}>{Math.round(pct)}%</div></div><div style={{textAlign:"right"}}><div style={{fontSize:11,color:"#2a3a5a",marginBottom:2}}>gasto / previsto</div><div style={{fontSize:14,fontFamily:"'DM Mono',monospace",color:"#64748b"}}>{fmt(tg)} / {fmt(tp)}</div></div></div><div style={{height:8,background:"#080e1a",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",borderRadius:99,background:pct>90?"linear-gradient(90deg,#dc2626,#ef4444)":pct>70?"linear-gradient(90deg,#d97706,#f59e0b)":"linear-gradient(90deg,#059669,#4ade80)",width:`${pct}%`,transition:"width .6s"}}/></div></div>);})()} 
+                <div style={S.card}><div style={S.sec}>Por categoria</div>{budgets.length===0&&<div style={{color:"#1e2d40",fontSize:13,textAlign:"center",padding:24}}>Nenhum orçamento definido.</div>}{budgets.map(b=><BudgetRow key={b.id} budget={b} gasto={catGastos[b.cat]||0} onEdit={editBudget} onDelete={deleteBudget}/>)}</div>
+                {catSorted.filter(([cat])=>!budgets.find(b=>b.cat===cat)).length>0&&<div style={S.card}><div style={{...S.lbl,marginBottom:12}}>Sem orçamento</div>{catSorted.filter(([cat])=>!budgets.find(b=>b.cat===cat)).map(([cat,val])=>{const c=getC(cat);return(<div key={cat} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:"1px solid #0a1224"}}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{width:8,height:8,borderRadius:2,background:c.color}}/><span style={{fontSize:13,color:"#4a5568"}}>{cat}</span></div><span style={{fontSize:12,fontFamily:"'DM Mono',monospace",color:"#334155"}}>{fmt(val)}</span></div>);})}</div>}
+              </div>
+            )}
+
+            {/* PARCELAS */}
+            {tab==="parcelas"&&(
+              <div style={S.gap}>
+                <div style={S.card}>
+                  <div style={S.sec}>Ativas · {mkLabel(curMes)}</div>
+                  {parcelasForMk(curMes).length===0&&<div style={{color:"#1e2d40",fontSize:13,textAlign:"center",padding:16}}>Sem parcelas ativas.</div>}
+                  {parcelasForMk(curMes).map(p=>{const restam=p.total-p.num;const c=getC(p.cat);return(<div key={p.id} style={{...S.inner,marginBottom:8}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:8}}><div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:500,marginBottom:4}}>{p.desc}</div><div style={{display:"flex",gap:6,flexWrap:"wrap"}}><span style={{fontSize:11,background:`${c.color}18`,color:c.color,borderRadius:99,padding:"1px 8px",fontWeight:600}}>{p.cat}</span><span style={{fontSize:11,color:"#334155"}}>{p.num}/{p.total}</span>{restam===0?<span style={{fontSize:11,color:"#4ade80",fontWeight:600}}>✓ última</span>:<span style={{fontSize:11,color:"#f59e0b"}}>{restam} restam</span>}</div></div><div style={{textAlign:"right",flexShrink:0,marginLeft:12}}><div style={{fontSize:14,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"#f87171"}}>−{fmtN(p.valor)}</div><div style={{fontSize:10,color:"#2a3a5a"}}>{fmt(p.valor*p.total)} total</div><button onClick={()=>deleteParcela(p.id)} style={{background:"transparent",border:"none",color:"#1e2d40",cursor:"pointer",display:"flex",marginLeft:"auto",padding:2,marginTop:2}} onMouseEnter={e=>e.currentTarget.style.color="#ef4444"} onMouseLeave={e=>e.currentTarget.style.color="#1e2d40"}><X size={13}/></button></div></div><div style={{height:5,background:"#0a1020",borderRadius:99,overflow:"hidden"}}><div style={{height:"100%",borderRadius:99,background:`linear-gradient(90deg,${c.color}88,${c.color})`,width:`${(p.num/p.total)*100}%`,transition:"width .6s"}}/></div></div>);})}
+                </div>
+                <div style={{...S.card,border:"1px solid #1a1a40"}}>
+                  <div style={{...S.sec,color:"#a78bfa"}}>Projeção — {mkLabel(curMes)} a {mkLabel(mkAdd(curMes,3))}</div>
+                  {projection.map(({mk,label,ps,totalParcelas,recorrentes,budgetTotal,isCur})=>{const resultado=recorrentes-totalParcelas-budgetTotal;return(<div key={mk} style={{padding:"14px 0",borderBottom:"1px solid #0a1224"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:8}}><div style={{display:"flex",alignItems:"center",gap:8}}><span style={{fontSize:14,fontWeight:600}}>{label}</span>{isCur&&<span style={{fontSize:9,background:"#f59e0b22",color:"#f59e0b",borderRadius:99,padding:"1px 8px",fontWeight:700,textTransform:"uppercase",letterSpacing:.5}}>atual</span>}</div><span style={{fontSize:12,color:ps.length>0?"#f87171":"#1e2d40",fontFamily:"'DM Mono',monospace",fontWeight:600}}>{ps.length>0?`−${fmt(totalParcelas)}`:"sem parcelas"}</span></div>{ps.map(p=>{const c=getC(p.cat);return(<div key={p.id} style={{display:"flex",justifyContent:"space-between",padding:"5px 0 5px 10px",borderLeft:`2px solid ${c.color}33`,marginBottom:2}}><span style={{fontSize:12,color:"#4a5568"}}>{p.desc} <span style={{fontSize:10,color:"#2a3a5a"}}>{p.num}/{p.total}</span></span><span style={{fontSize:12,fontFamily:"'DM Mono',monospace",color:"#f87171"}}>−{fmtN(p.valor)}</span></div>);})}{recorrentes>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"5px 0 5px 10px",borderLeft:"2px solid #4ade8033",marginTop:4}}><span style={{fontSize:12,color:"#4a5568"}}>↻ Receitas recorrentes</span><span style={{fontSize:12,fontFamily:"'DM Mono',monospace",color:"#4ade80"}}>+{fmtN(recorrentes)}</span></div>}{recorrentes>0&&<div style={{marginTop:8,paddingTop:8,borderTop:"1px solid #0a1224",display:"flex",justifyContent:"space-between"}}><span style={{fontSize:11,color:"#2a3a5a"}}>Resultado estimado</span><span style={{fontSize:13,fontFamily:"'DM Mono',monospace",fontWeight:700,color:resultado>=0?"#4ade80":"#ef4444"}}>{fmt(resultado)}</span></div>}</div>);})}
+                </div>
+              </div>
+            )}
+
+            {/* RESERVA */}
+            {tab==="reservas"&&(
+              <div style={S.gap}>
+                <div style={{...S.card,background:"linear-gradient(135deg,#0a1f1a 0%,#0d1a2e 100%)",border:"1px solid #1a3030"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:16}}>
+                    <div>
+                      <div style={{...S.lbl,color:"#34d399",marginBottom:6}}>Reserva total</div>
+                      <div style={{fontSize:32,fontWeight:700,fontFamily:"'DM Mono',monospace",color:"#4ade80",letterSpacing:-1}}>{fmt(totalReserva)}</div>
+                      {mesAtualAportes>0&&<div style={{fontSize:12,color:"#34d39966",marginTop:4}}>+{fmt(mesAtualAportes)} este mês</div>}
+                    </div>
+                    <button onClick={()=>{setMetaDraft(reserva.meta?String(reserva.meta):"");setSheet("meta");}} style={{background:"#4ade8018",border:"1px solid #4ade8033",borderRadius:10,color:"#4ade80",cursor:"pointer",padding:"8px 12px",fontSize:12,display:"flex",alignItems:"center",gap:6,fontWeight:500}}><Pencil size={13}/>{reserva.meta?"Editar meta":"+ Meta"}</button>
+                  </div>
+                  {reserva.meta&&(<><div style={{display:"flex",justifyContent:"space-between",fontSize:11,marginBottom:6}}><span style={{color:"#334155"}}>Meta: <span style={{color:"#64748b",fontFamily:"'DM Mono',monospace"}}>{fmt(reserva.meta)}</span></span><span style={{color:metaAtingida?"#4ade80":"#34d399",fontWeight:600}}>{Math.round(pctMeta)}%{metaAtingida?" ✓":""}</span></div><div style={{height:8,background:"#080e1a",borderRadius:99,overflow:"hidden",marginBottom:10}}><div style={{height:"100%",borderRadius:99,background:metaAtingida?"linear-gradient(90deg,#059669,#4ade80)":"linear-gradient(90deg,#0d9488,#34d399)",width:`${pctMeta}%`,transition:"width .8s ease"}}/></div></>)}
+                  <div style={{display:"grid",gridTemplateColumns:"1fr 1px 1fr 1px 1fr",gap:0}}>
+                    <div style={{textAlign:"center",padding:"0 6px"}}><div style={{fontSize:10,color:"#2a3a5a",textTransform:"uppercase",letterSpacing:1,marginBottom:3}}>Média/mês</div><div style={{fontSize:13,fontWeight:600,fontFamily:"'DM Mono',monospace",color:"#34d399"}}>{fmt(avgMensal)}</div></div>
+                    <div style={{background:"#1a3030",height:32,alignSelf:"center"}}/>
+                    <div style={{textAlign:"center",padding:"0 6px"}}><div style={{fontSize:10,color:"#2a3a5a",textTransform:"uppercase",letterSpacing:1,marginBottom:3}}>Aportes</div><div style={{fontSize:13,fontWeight:600,fontFamily:"'DM Mono',monospace",color:"#34d399"}}>{aportes.length}</div></div>
+                    <div style={{background:"#1a3030",height:32,alignSelf:"center"}}/>
+                    <div style={{textAlign:"center",padding:"0 6px"}}><div style={{fontSize:10,color:"#2a3a5a",textTransform:"uppercase",letterSpacing:1,marginBottom:3}}>{reserva.meta?"Meta em":"—"}</div><div style={{fontSize:11,fontWeight:600,color:metaAtingida?"#4ade80":mesesParaMeta?"#34d399":"#2a3a5a",lineHeight:1.2}}>{metaAtingida?"Atingida ✓":mesesParaMeta?metaDate:"—"}</div></div>
+                  </div>
+                </div>
+                {aportes.length>0&&(
+                  <div style={S.card}>
+                    <div style={S.sec}>Projeção — próximos 12 meses</div>
+                    <div style={{fontSize:11,color:"#2a3a5a",marginBottom:14}}>Baseado na média de {fmt(avgMensal)}/mês</div>
+                    <ResponsiveContainer width="100%" height={180}>
+                      <AreaChart data={projReservaData} margin={{top:4,right:4,left:-16,bottom:0}}>
+                        <defs><linearGradient id="gReserva" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#34d399" stopOpacity={0.3}/><stop offset="95%" stopColor="#34d399" stopOpacity={0.02}/></linearGradient></defs>
+                        <XAxis dataKey="label" tick={{fill:"#2a3a5a",fontSize:10}} axisLine={false} tickLine={false}/>
+                        <YAxis tick={{fill:"#2a3a5a",fontSize:10}} axisLine={false} tickLine={false}/>
+                        <Tooltip content={<ChartTip/>} cursor={{stroke:"#34d39933",strokeWidth:1}}/>
+                        {reserva.meta&&<ReferenceLine y={reserva.meta} stroke="#4ade8055" strokeDasharray="4 3" label={{value:"Meta",position:"insideTopRight",fill:"#4ade8077",fontSize:10}}/>}
+                        <Area type="monotone" dataKey="saldo" name="Saldo" stroke="#34d399" strokeWidth={2} fill="url(#gReserva)" dot={false} activeDot={{r:4,fill:"#34d399"}}/>
+                      </AreaChart>
+                    </ResponsiveContainer>
+                    {reserva.meta&&mesesParaMeta&&<div style={{marginTop:12,padding:"10px 14px",background:"#080e1a",borderRadius:10,display:"flex",justifyContent:"space-between",alignItems:"center"}}><span style={{fontSize:12,color:"#4a5568"}}>Linha da meta: {fmt(reserva.meta)}</span><span style={{fontSize:12,color:"#34d399",fontWeight:600}}>~{mesesParaMeta} meses · {metaDate}</span></div>}
+                  </div>
+                )}
+                {aportes.length>0&&(
+                  <div style={S.card}>
+                    <div style={S.sec}>Aportes mensais</div>
+                    <ResponsiveContainer width="100%" height={120}>
+                      <BarChart data={aporteMensalData} margin={{top:4,right:4,left:-16,bottom:0}}>
+                        <XAxis dataKey="mes" tick={{fill:"#2a3a5a",fontSize:11}} axisLine={false} tickLine={false}/>
+                        <YAxis tick={{fill:"#2a3a5a",fontSize:10}} axisLine={false} tickLine={false}/>
+                        <Tooltip content={<ChartTip/>} cursor={{fill:"#0f1e3022"}}/>
+                        <Bar dataKey="valor" name="Aporte" radius={[4,4,0,0]}>{aporteMensalData.map((e,i)=><Cell key={i} fill={e.isCur?"#34d399":e.valor>0?"#1a4a3a":"#0a1a14"}/>)}</Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+                <div style={S.card}>
+                  <div style={S.sec}>Histórico de aportes</div>
+                  {aportes.length===0&&<div style={{textAlign:"center",padding:"24px 0"}}><div style={{fontSize:32,marginBottom:8}}>💰</div><div style={{fontSize:14,color:"#2a3a5a",marginBottom:4}}>Nenhum aporte ainda</div><div style={{fontSize:12,color:"#1e2d40"}}>Toque no + para registrar seu primeiro aporte</div></div>}
+                  {[...aportes].sort((a,b)=>b.data.localeCompare(a.data)).map(a=>(
+                    <div key={a.id} style={{display:"flex",gap:10,padding:"11px 0",borderBottom:"1px solid #0f1828",alignItems:"center"}}>
+                      <div style={{width:3,borderRadius:99,background:"#34d399",flexShrink:0,alignSelf:"stretch",minHeight:32}}/>
+                      <div style={{flex:1,minWidth:0}}><div style={{fontSize:13,fontWeight:500}}>{a.desc||"Aporte"}</div><div style={{fontSize:11,color:"#2a3a5a",marginTop:2}}>{dayFmt(a.data)}</div></div>
+                      <span style={{fontFamily:"'DM Mono',monospace",fontSize:14,fontWeight:600,color:"#4ade80"}}>+{fmtN(a.valor)}</span>
+                      <button onClick={()=>deleteAporte(a.id)} style={{background:"transparent",border:"none",color:"#1e2d40",cursor:"pointer",display:"flex",padding:2}} onMouseEnter={e=>e.currentTarget.style.color="#ef4444"} onMouseLeave={e=>e.currentTarget.style.color="#1e2d40"}><X size={14}/></button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Nav */}
+          <div style={{position:"fixed",bottom:0,left:0,right:0,background:"#0a1020ee",backdropFilter:"blur(16px)",borderTop:"1px solid #0f1e30",zIndex:100,paddingBottom:"env(safe-area-inset-bottom)"}}>
+            <div style={{maxWidth:640,margin:"0 auto",display:"flex",justifyContent:"space-around",padding:"5px 0"}}>
+              {NAV.map(({id,label,Icon})=>(
+                <button key={id} onClick={()=>setTab(id)} style={{background:"transparent",border:"none",cursor:"pointer",display:"flex",flexDirection:"column",alignItems:"center",gap:2,padding:"6px 8px",color:tab===id?"#7c3aed":"#2a3a5a",transition:"color .15s",flex:1}}>
+                  <div style={{background:tab===id?"#7c3aed22":"transparent",borderRadius:8,padding:"5px 8px",transition:"background .15s"}}><Icon size={18} strokeWidth={tab===id?2:1.5}/></div>
+                  <span style={{fontSize:9,fontWeight:tab===id?600:400,letterSpacing:.2,whiteSpace:"nowrap"}}>{label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* FAB */}
+          {FAB_TABS[tab]&&(
+            <button onClick={()=>setSheet(FAB_TABS[tab])} style={{position:"fixed",bottom:82,right:16,width:52,height:52,borderRadius:16,background:"linear-gradient(135deg,#6d28d9,#7c3aed)",border:"none",color:"#fff",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 20px #6d28d966",zIndex:90}}>
+              <Plus size={22}/>
+            </button>
+          )}
+
+          {/* Sheets */}
+          <Sheet open={sheet==="tx"} onClose={()=>setSheet(null)} title="Novo lançamento">
+            <Inp label="Descrição" value={newTx.desc} onChange={e=>setNewTx(p=>({...p,desc:e.target.value}))} placeholder="Ex: Supermercado, Uber..."/>
+            <Inp label="Valor" value={newTx.valor} onChange={e=>setNewTx(p=>({...p,valor:e.target.value}))} placeholder="0,00" type="number"/>
+            <Sel label="Categoria" value={newTx.cat} onChange={e=>setNewTx(p=>({...p,cat:e.target.value}))}>{CATS.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</Sel>
+            <Sel label="Forma de pagamento" value={newTx.fonte} onChange={e=>setNewTx(p=>({...p,fonte:e.target.value}))}><option value="conta">Conta / PIX / Débito</option><option value="cartão">Cartão de crédito</option></Sel>
+            <Inp label="Data" value={newTx.data} onChange={e=>setNewTx(p=>({...p,data:e.target.value}))} type="date"/>
+            <SaveBtn onClick={addTx}>Salvar lançamento</SaveBtn>
+          </Sheet>
+          <Sheet open={sheet==="receita"} onClose={()=>setSheet(null)} title="Nova receita">
+            <Sel label="Tipo" value={newR.tipo} onChange={e=>setNewR(p=>({...p,tipo:e.target.value}))}>{RTYPES.map(r=><option key={r.id} value={r.id}>{r.emoji} {r.label}</option>)}</Sel>
+            <Inp label="Descrição" value={newR.desc} onChange={e=>setNewR(p=>({...p,desc:e.target.value}))} placeholder="Ex: Salário maio..."/>
+            <Inp label="Valor" value={newR.valor} onChange={e=>setNewR(p=>({...p,valor:e.target.value}))} placeholder="0,00" type="number"/>
+            <Inp label="Data" value={newR.data} onChange={e=>setNewR(p=>({...p,data:e.target.value}))} type="date"/>
+            <label style={{display:"flex",alignItems:"center",gap:10,fontSize:14,color:"#64748b",cursor:"pointer",marginBottom:16,padding:"12px",background:"#080e1a",borderRadius:10}}>
+              <input type="checkbox" checked={newR.recorrente} onChange={e=>setNewR(p=>({...p,recorrente:e.target.checked}))} style={{accentColor:"#7c3aed",width:18,height:18}}/>
+              Recorrente — aparece na projeção futura
+            </label>
+            <SaveBtn onClick={addReceita}>Salvar receita</SaveBtn>
+          </Sheet>
+          <Sheet open={sheet==="parcela"} onClose={()=>setSheet(null)} title="Nova parcela">
+            <Inp label="Descrição" value={newP.desc} onChange={e=>setNewP(p=>({...p,desc:e.target.value}))} placeholder="Ex: iPhone, Sofá..."/>
+            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+              <Inp label="Valor/parcela" value={newP.valor} onChange={e=>setNewP(p=>({...p,valor:e.target.value}))} placeholder="0,00" type="number"/>
+              <Inp label="Nº parcelas" value={newP.total} onChange={e=>setNewP(p=>({...p,total:e.target.value}))} placeholder="12" type="number"/>
+            </div>
+            <Sel label="Categoria" value={newP.cat} onChange={e=>setNewP(p=>({...p,cat:e.target.value}))}>{CATS.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</Sel>
+            <Sel label="Forma" value={newP.fonte} onChange={e=>setNewP(p=>({...p,fonte:e.target.value}))}><option value="cartão">Cartão de crédito</option><option value="conta">Conta</option></Sel>
+            <div style={{marginBottom:12}}>
+              <div style={{fontSize:11,color:"#4a5568",marginBottom:4,textTransform:"uppercase",letterSpacing:.8}}>Mês da 1ª parcela</div>
+              <input type="month" value={newP.mesInicio} onChange={e=>setNewP(p=>({...p,mesInicio:e.target.value}))} style={{background:"#080e1a",border:"1px solid #1e2d40",color:"#dde4f0",borderRadius:10,padding:"12px 14px",fontSize:14,fontFamily:"inherit",outline:"none",width:"100%",minHeight:44}}/>
+            </div>
+            <SaveBtn onClick={addParcela}>Salvar parcela</SaveBtn>
+          </Sheet>
+          <Sheet open={sheet==="budget"} onClose={()=>setSheet(null)} title="Novo orçamento">
+            <Sel label="Categoria" value={newBCat} onChange={e=>setNewBCat(e.target.value)}>{availBudgetCats.map(c=><option key={c.name} value={c.name}>{c.name}</option>)}</Sel>
+            <Inp label="Valor previsto" value={newBVal} onChange={e=>setNewBVal(e.target.value)} placeholder="0,00" type="number"/>
+            <SaveBtn onClick={addBudget}>Salvar orçamento</SaveBtn>
+          </Sheet>
+          <Sheet open={sheet==="aporte"} onClose={()=>setSheet(null)} title="Novo aporte">
+            <Inp label="Valor" value={newAporte.valor} onChange={e=>setNewAporte(p=>({...p,valor:e.target.value}))} placeholder="0,00" type="number"/>
+            <Inp label="Descrição (opcional)" value={newAporte.desc} onChange={e=>setNewAporte(p=>({...p,desc:e.target.value}))} placeholder="Ex: Aporte mensal, Bônus..."/>
+            <Inp label="Data" value={newAporte.data} onChange={e=>setNewAporte(p=>({...p,data:e.target.value}))} type="date"/>
+            <SaveBtn onClick={addAporte}>Registrar aporte</SaveBtn>
+          </Sheet>
+          <Sheet open={sheet==="meta"} onClose={()=>setSheet(null)} title="Meta da reserva">
+            <Inp label="Valor da meta" value={metaDraft} onChange={e=>setMetaDraft(e.target.value)} placeholder="Ex: 10000" type="number"/>
+            <div style={{fontSize:12,color:"#4a5568",marginBottom:16,padding:"10px 12px",background:"#080e1a",borderRadius:10,lineHeight:1.6}}>O app calcula automaticamente quando você deve atingir a meta com base nos seus aportes.</div>
+            {reserva.meta&&<button onClick={()=>{save({...data,reserva:{...reserva,meta:null}});setSheet(null);}} style={{width:"100%",background:"transparent",border:"1px solid #1e2d40",color:"#ef444488",borderRadius:10,padding:"12px",fontSize:13,fontFamily:"inherit",cursor:"pointer",marginBottom:8}}>Remover meta</button>}
+            <SaveBtn onClick={saveMeta}>Salvar meta</SaveBtn>
+          </Sheet>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+  </script>
+</body>
+</html>
